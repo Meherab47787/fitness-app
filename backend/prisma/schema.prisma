@@ -1,0 +1,231 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("POSTGRES_PRISMA_URL")
+}
+
+enum Role {
+  ADMIN
+  TRAINER
+  CLIENT
+}
+
+enum SubscriptionStatus {
+  ACTIVE
+  CANCELLED
+  PAST_DUE
+  TRIALING
+  INACTIVE
+}
+
+enum NotificationType {
+  TRAINING_REMINDER
+  NEW_MESSAGE
+  PLAN_UPDATE
+  PAYMENT
+  SYSTEM
+}
+
+model User {
+  id                String             @id @default(uuid())
+  email             String             @unique
+  password          String
+  firstName         String
+  lastName          String
+  role              Role               @default(CLIENT)
+  avatar            String?
+  phone             String?
+  isActive          Boolean            @default(true)
+  emailVerified     Boolean            @default(false)
+  resetToken        String?
+  resetTokenExpiry  DateTime?
+  refreshToken      String?
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
+
+  // Stripe
+  stripeCustomerId  String?            @unique
+  subscription      Subscription?
+
+  // Relations
+  trainerId         String?
+  trainer           User?              @relation("TrainerClients", fields: [trainerId], references: [id])
+  clients           User[]             @relation("TrainerClients")
+
+  trainingPlans     TrainingPlan[]     @relation("UserTrainingPlans")
+  createdPlans      TrainingPlan[]     @relation("CreatedPlans")
+
+  scheduledTrainings ScheduledTraining[]
+
+  sentMessages      Message[]          @relation("SentMessages")
+  receivedMessages  Message[]          @relation("ReceivedMessages")
+
+  notifications     Notification[]
+
+  exerciseComments  ExerciseComment[]
+
+  @@index([trainerId])
+  @@index([email])
+}
+
+model Subscription {
+  id                  String             @id @default(uuid())
+  userId              String             @unique
+  user                User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  stripeSubscriptionId String?           @unique
+  stripePriceId       String?
+  status              SubscriptionStatus @default(INACTIVE)
+
+  currentPeriodStart  DateTime?
+  currentPeriodEnd    DateTime?
+  cancelAtPeriodEnd   Boolean            @default(false)
+
+  createdAt           DateTime           @default(now())
+  updatedAt           DateTime           @updatedAt
+
+  @@index([stripeSubscriptionId])
+}
+
+model Exercise {
+  id              String            @id @default(uuid())
+  name            String
+  description     String?
+  muscleGroup     String?
+  equipment       String?
+  difficulty      String?
+  imageUrl        String?
+  videoUrl        String?
+  instructions    String?
+  isPublic        Boolean           @default(true)
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+
+  planExercises   PlanExercise[]
+  comments        ExerciseComment[]
+
+  @@index([muscleGroup])
+  @@index([name])
+}
+
+model ExerciseComment {
+  id          String    @id @default(uuid())
+  content     String
+  exerciseId  String
+  exercise    Exercise  @relation(fields: [exerciseId], references: [id], onDelete: Cascade)
+  userId      String
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([exerciseId])
+  @@index([userId])
+}
+
+model TrainingPlan {
+  id              String            @id @default(uuid())
+  name            String
+  description     String?
+  duration        Int?              // Duration in weeks
+  goal            String?
+  isAiGenerated   Boolean           @default(false)
+  isTemplate      Boolean           @default(false)
+
+  userId          String?
+  user            User?             @relation("UserTrainingPlans", fields: [userId], references: [id], onDelete: SetNull)
+
+  createdById     String?
+  createdBy       User?             @relation("CreatedPlans", fields: [createdById], references: [id], onDelete: SetNull)
+
+  planExercises   PlanExercise[]
+  scheduledTrainings ScheduledTraining[]
+
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+
+  @@index([userId])
+  @@index([createdById])
+}
+
+model PlanExercise {
+  id              String        @id @default(uuid())
+  planId          String
+  plan            TrainingPlan  @relation(fields: [planId], references: [id], onDelete: Cascade)
+  exerciseId      String
+  exercise        Exercise      @relation(fields: [exerciseId], references: [id], onDelete: Cascade)
+
+  dayOfWeek       Int?          // 0-6 (Sunday-Saturday)
+  weekNumber      Int?          // Week number in the plan
+  orderIndex      Int           @default(0)
+
+  sets            Int?
+  reps            String?       // Can be "8-12" or "10"
+  weight          String?       // Can be "bodyweight" or "50kg"
+  restSeconds     Int?
+  duration        Int?          // For timed exercises (seconds)
+  notes           String?
+
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  @@index([planId])
+  @@index([exerciseId])
+}
+
+model ScheduledTraining {
+  id              String        @id @default(uuid())
+  userId          String
+  user            User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  planId          String?
+  plan            TrainingPlan? @relation(fields: [planId], references: [id], onDelete: SetNull)
+
+  title           String
+  description     String?
+  scheduledAt     DateTime
+  duration        Int?          // Duration in minutes
+  isCompleted     Boolean       @default(false)
+  completedAt     DateTime?
+  notes           String?
+
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  @@index([userId])
+  @@index([scheduledAt])
+}
+
+model Message {
+  id          String    @id @default(uuid())
+  content     String
+  senderId    String
+  sender      User      @relation("SentMessages", fields: [senderId], references: [id], onDelete: Cascade)
+  receiverId  String
+  receiver    User      @relation("ReceivedMessages", fields: [receiverId], references: [id], onDelete: Cascade)
+  isRead      Boolean   @default(false)
+  readAt      DateTime?
+  createdAt   DateTime  @default(now())
+
+  @@index([senderId])
+  @@index([receiverId])
+  @@index([createdAt])
+}
+
+model Notification {
+  id          String           @id @default(uuid())
+  userId      String
+  user        User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type        NotificationType
+  title       String
+  message     String
+  data        Json?
+  isRead      Boolean          @default(false)
+  readAt      DateTime?
+  createdAt   DateTime         @default(now())
+
+  @@index([userId])
+  @@index([isRead])
+  @@index([createdAt])
+}
