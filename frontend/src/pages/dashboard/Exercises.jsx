@@ -1,14 +1,16 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { Dialog } from '@headlessui/react';
-import { PlusIcon, MagnifyingGlassIcon, XMarkIcon, FunnelIcon } from '@heroicons/react/24/outline';
+import { PlusIcon, MagnifyingGlassIcon, XMarkIcon, FunnelIcon, ArrowUpTrayIcon } from '@heroicons/react/24/outline';
 import toast from 'react-hot-toast';
-import { exercisesApi } from '../../services/api';
+import { exercisesApi, uploadsApi } from '../../services/api';
 import useAuthStore from '../../context/authStore';
+import { useError } from '../../context/errorHandler';
 
 const Exercises = () => {
   const { user } = useAuthStore();
+  const { handleError } = useError();
   const [exercises, setExercises] = useState([]);
   const [muscleGroups, setMuscleGroups] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -16,11 +18,16 @@ const Exercises = () => {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedMuscleGroup, setSelectedMuscleGroup] = useState('');
   const [pagination, setPagination] = useState({ page: 1, limit: 20, total: 0, pages: 0 });
+  const [imageFile, setImageFile] = useState(null);
+  const [imagePreview, setImagePreview] = useState(null);
+  const [isUploading, setIsUploading] = useState(false);
+  const fileInputRef = useRef(null);
 
   const {
     register,
     handleSubmit,
     reset,
+    setValue,
     formState: { errors },
   } = useForm();
 
@@ -38,7 +45,7 @@ const Exercises = () => {
       setExercises(response.data.exercises);
       setPagination(response.data.pagination);
     } catch (error) {
-      toast.error('Failed to fetch exercises');
+      handleError(error, 'Failed to load exercises');
     } finally {
       setIsLoading(false);
     }
@@ -60,15 +67,60 @@ const Exercises = () => {
     fetchExercises();
   }, [searchQuery, selectedMuscleGroup]);
 
+  const handleFileSelect = (e) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      // Check file type
+      const allowedTypes = ['image/jpeg', 'image/jpg', 'image/png', 'image/gif', 'image/webp'];
+      if (!allowedTypes.includes(file.type)) {
+        toast.error('Please select a valid image file (JPEG, PNG, GIF, or WebP)');
+        return;
+      }
+      // Check file size
+      if (file.size > 5 * 1024 * 1024) {
+        toast.error('Image size must be less than 5MB');
+        return;
+      }
+      setImageFile(file);
+      setImagePreview(URL.createObjectURL(file));
+    }
+  };
+
+  const clearImage = () => {
+    setImageFile(null);
+    setImagePreview(null);
+    setValue('imageUrl', '');
+    if (fileInputRef.current) {
+      fileInputRef.current.value = '';
+    }
+  };
+
   const onSubmit = async (data) => {
     try {
-      await exercisesApi.create(data);
+      let imageUrl = data.imageUrl;
+
+      // Upload image if file is selected
+      if (imageFile) {
+        setIsUploading(true);
+        try {
+          const uploadRes = await uploadsApi.uploadImage(imageFile);
+          imageUrl = uploadRes.data.url;
+        } catch (uploadError) {
+          handleError(uploadError, 'Failed to upload image. Please try a different file.');
+          setIsUploading(false);
+          return;
+        }
+        setIsUploading(false);
+      }
+
+      await exercisesApi.create({ ...data, imageUrl });
       toast.success('Exercise created successfully');
       setIsModalOpen(false);
       reset();
+      clearImage();
       fetchExercises();
     } catch (error) {
-      toast.error(error.response?.data?.error || 'Failed to create exercise');
+      handleError(error);
     }
   };
 
@@ -247,7 +299,7 @@ const Exercises = () => {
               <div className="grid grid-cols-2 gap-4">
                 <div>
                   <label className="label">Muscle Group</label>
-                  <select className="input" {...register('muscleGroup')}>
+                  <select className="input pr-10 appearance-none" {...register('muscleGroup')}>
                     <option value="">Select...</option>
                     <option value="Chest">Chest</option>
                     <option value="Back">Back</option>
@@ -261,7 +313,7 @@ const Exercises = () => {
 
                 <div>
                   <label className="label">Difficulty</label>
-                  <select className="input" {...register('difficulty')}>
+                  <select className="input pr-10 appearance-none" {...register('difficulty')}>
                     <option value="">Select...</option>
                     <option value="Beginner">Beginner</option>
                     <option value="Intermediate">Intermediate</option>
@@ -289,12 +341,48 @@ const Exercises = () => {
               </div>
 
               <div>
-                <label className="label">Image URL</label>
+                <label className="label">Image</label>
+                {imagePreview ? (
+                  <div className="relative">
+                    <img
+                      src={imagePreview}
+                      alt="Preview"
+                      className="w-full h-40 object-cover rounded-lg"
+                    />
+                    <button
+                      type="button"
+                      onClick={clearImage}
+                      className="absolute top-2 right-2 p-1 bg-red-500 rounded-full text-white hover:bg-red-600"
+                    >
+                      <XMarkIcon className="h-4 w-4" />
+                    </button>
+                  </div>
+                ) : (
+                  <div
+                    onClick={() => fileInputRef.current?.click()}
+                    className="border-2 border-dashed border-secondary-600 rounded-lg p-6 text-center cursor-pointer hover:border-primary-500 transition-colors"
+                  >
+                    <ArrowUpTrayIcon className="h-8 w-8 mx-auto text-secondary-400 mb-2" />
+                    <p className="text-secondary-400 text-sm">Click to upload an image</p>
+                    <p className="text-secondary-500 text-xs mt-1">PNG, JPG, GIF up to 5MB</p>
+                  </div>
+                )}
                 <input
-                  className="input"
-                  placeholder="https://..."
-                  {...register('imageUrl')}
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={handleFileSelect}
                 />
+                <div className="mt-2">
+                  <p className="text-xs text-secondary-500 mb-1">Or paste an image URL:</p>
+                  <input
+                    className="input text-sm"
+                    placeholder="https://..."
+                    {...register('imageUrl')}
+                    disabled={!!imageFile}
+                  />
+                </div>
               </div>
 
               <div>
@@ -310,8 +398,8 @@ const Exercises = () => {
                 <button type="button" className="btn-secondary flex-1" onClick={() => setIsModalOpen(false)}>
                   Cancel
                 </button>
-                <button type="submit" className="btn-primary flex-1">
-                  Add Exercise
+                <button type="submit" className="btn-primary flex-1" disabled={isUploading}>
+                  {isUploading ? 'Uploading...' : 'Add Exercise'}
                 </button>
               </div>
             </form>

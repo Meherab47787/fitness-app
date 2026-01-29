@@ -5,10 +5,11 @@ import {
   ClipboardDocumentListIcon,
   CalendarDaysIcon,
   ChartBarIcon,
+  TrophyIcon,
 } from '@heroicons/react/24/outline';
-import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
+import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, BarChart, Bar } from 'recharts';
 import useAuthStore from '../../context/authStore';
-import { clientsApi, trainingPlansApi, scheduledTrainingsApi } from '../../services/api';
+import { dashboardApi } from '../../services/api';
 
 const Dashboard = () => {
   const { user } = useAuthStore();
@@ -17,36 +18,21 @@ const Dashboard = () => {
     plans: 0,
     upcomingTrainings: 0,
     completedTrainings: 0,
+    completionRate: 0,
   });
+  const [weeklyActivity, setWeeklyActivity] = useState([]);
   const [recentTrainings, setRecentTrainings] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
     const fetchDashboardData = async () => {
       try {
-        const [trainingsRes, plansRes] = await Promise.all([
-          scheduledTrainingsApi.getAll({ limit: 5 }),
-          trainingPlansApi.getAll({ limit: 100 }),
-        ]);
+        const response = await dashboardApi.getStats();
+        const { stats: apiStats, weeklyActivity: activity, recentTrainings: trainings } = response.data;
 
-        let clientCount = 0;
-        if (user?.role === 'TRAINER' || user?.role === 'ADMIN') {
-          const clientsRes = await clientsApi.getAll({ limit: 1 });
-          clientCount = clientsRes.data.pagination.total;
-        }
-
-        const upcomingTrainings = trainingsRes.data.trainings.filter(
-          (t) => !t.isCompleted && new Date(t.scheduledAt) >= new Date()
-        );
-
-        setStats({
-          clients: clientCount,
-          plans: plansRes.data.pagination.total,
-          upcomingTrainings: upcomingTrainings.length,
-          completedTrainings: trainingsRes.data.trainings.filter((t) => t.isCompleted).length,
-        });
-
-        setRecentTrainings(trainingsRes.data.trainings);
+        setStats(apiStats);
+        setWeeklyActivity(activity);
+        setRecentTrainings(trainings);
       } catch (error) {
         console.error('Failed to fetch dashboard data:', error);
       } finally {
@@ -55,25 +41,16 @@ const Dashboard = () => {
     };
 
     fetchDashboardData();
-  }, [user?.role]);
-
-  const chartData = [
-    { name: 'Mon', workouts: 2 },
-    { name: 'Tue', workouts: 3 },
-    { name: 'Wed', workouts: 1 },
-    { name: 'Thu', workouts: 4 },
-    { name: 'Fri', workouts: 2 },
-    { name: 'Sat', workouts: 5 },
-    { name: 'Sun', workouts: 3 },
-  ];
+  }, []);
 
   const statCards = [
     ...(user?.role === 'TRAINER' || user?.role === 'ADMIN'
       ? [{ name: 'Total Clients', value: stats.clients, icon: UsersIcon, href: '/clients', color: 'bg-blue-500' }]
       : []),
     { name: 'Training Plans', value: stats.plans, icon: ClipboardDocumentListIcon, href: '/training-plans', color: 'bg-purple-500' },
-    { name: 'Upcoming Trainings', value: stats.upcomingTrainings, icon: CalendarDaysIcon, href: '/calendar', color: 'bg-green-500' },
+    { name: 'Upcoming', value: stats.upcomingTrainings, icon: CalendarDaysIcon, href: '/calendar', color: 'bg-green-500' },
     { name: 'Completed', value: stats.completedTrainings, icon: ChartBarIcon, href: '/calendar', color: 'bg-orange-500' },
+    { name: 'Success Rate', value: `${stats.completionRate}%`, icon: TrophyIcon, href: '/calendar', color: 'bg-yellow-500' },
   ];
 
   if (isLoading) {
@@ -81,9 +58,9 @@ const Dashboard = () => {
       <div className="page-container">
         <div className="animate-pulse space-y-6">
           <div className="h-8 bg-secondary-700 rounded w-1/4"></div>
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-            {[1, 2, 3, 4].map((i) => (
-              <div key={i} className="h-32 bg-secondary-700 rounded-xl"></div>
+          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4">
+            {[1, 2, 3, 4, 5].map((i) => (
+              <div key={i} className="h-28 bg-secondary-700 rounded-xl"></div>
             ))}
           </div>
         </div>
@@ -103,7 +80,7 @@ const Dashboard = () => {
       </div>
 
       {/* Stats Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
+      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4 mb-8">
         {statCards.map((stat) => (
           <Link
             key={stat.name}
@@ -129,25 +106,24 @@ const Dashboard = () => {
           <h2 className="text-lg font-semibold text-white mb-4">Weekly Activity</h2>
           <div className="h-64">
             <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={chartData}>
+              <BarChart data={weeklyActivity}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#374151" />
                 <XAxis dataKey="name" stroke="#9ca3af" />
-                <YAxis stroke="#9ca3af" />
+                <YAxis stroke="#9ca3af" allowDecimals={false} />
                 <Tooltip
                   contentStyle={{
                     backgroundColor: '#1e293b',
                     border: '1px solid #374151',
                     borderRadius: '0.5rem',
                   }}
+                  labelStyle={{ color: '#fff' }}
                 />
-                <Area
-                  type="monotone"
+                <Bar
                   dataKey="workouts"
-                  stroke="#6366f1"
                   fill="#6366f1"
-                  fillOpacity={0.3}
+                  radius={[4, 4, 0, 0]}
                 />
-              </AreaChart>
+              </BarChart>
             </ResponsiveContainer>
           </div>
         </div>
@@ -171,8 +147,8 @@ const Dashboard = () => {
                   key={training.id}
                   className="flex items-center justify-between p-3 bg-secondary-700/50 rounded-lg"
                 >
-                  <div>
-                    <p className="font-medium text-white">{training.title}</p>
+                  <div className="min-w-0 flex-1">
+                    <p className="font-medium text-white truncate">{training.title}</p>
                     <p className="text-sm text-secondary-400">
                       {new Date(training.scheduledAt).toLocaleDateString('en-US', {
                         weekday: 'short',
@@ -182,9 +158,14 @@ const Dashboard = () => {
                         minute: '2-digit',
                       })}
                     </p>
+                    {training.user && user?.role !== 'CLIENT' && (
+                      <p className="text-xs text-secondary-500 mt-1">
+                        {training.user.firstName} {training.user.lastName}
+                      </p>
+                    )}
                   </div>
                   <span
-                    className={`badge ${
+                    className={`badge ml-2 flex-shrink-0 ${
                       training.isCompleted ? 'badge-success' : 'badge-primary'
                     }`}
                   >

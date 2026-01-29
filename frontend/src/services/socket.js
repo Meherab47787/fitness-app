@@ -3,27 +3,77 @@ import { io } from 'socket.io-client';
 const SOCKET_URL = import.meta.env.VITE_SOCKET_URL || '';
 
 let socket = null;
+let currentToken = null;
+let isConnecting = false;
+let reconnectAttempts = 0;
+const MAX_RECONNECT_ATTEMPTS = 5;
 
 export const initSocket = (token) => {
-  if (socket) {
-    socket.disconnect();
+  // Prevent duplicate initialization with same token
+  if (socket && socket.connected && currentToken === token) {
+    return socket;
   }
+
+  // Prevent concurrent connection attempts
+  if (isConnecting) {
+    return socket;
+  }
+
+  // Disconnect existing socket if token changed
+  if (socket && currentToken !== token) {
+    socket.disconnect();
+    socket = null;
+  }
+
+  if (socket) {
+    return socket;
+  }
+
+  isConnecting = true;
+  currentToken = token;
+  reconnectAttempts = 0;
 
   socket = io(SOCKET_URL, {
     auth: { token },
     transports: ['websocket', 'polling'],
+    reconnection: true,
+    reconnectionAttempts: MAX_RECONNECT_ATTEMPTS,
+    reconnectionDelay: 1000,
+    reconnectionDelayMax: 5000,
+    timeout: 20000,
   });
 
   socket.on('connect', () => {
     console.log('Socket connected');
+    isConnecting = false;
+    reconnectAttempts = 0;
   });
 
-  socket.on('disconnect', () => {
-    console.log('Socket disconnected');
+  socket.on('disconnect', (reason) => {
+    console.log('Socket disconnected:', reason);
+    // Don't reset socket on temporary disconnects
+    if (reason === 'io server disconnect') {
+      // Server forced disconnect, need to reconnect manually
+      socket.connect();
+    }
   });
 
   socket.on('connect_error', (error) => {
-    console.error('Socket connection error:', error);
+    console.error('Socket connection error:', error.message);
+    isConnecting = false;
+    reconnectAttempts++;
+
+    if (reconnectAttempts >= MAX_RECONNECT_ATTEMPTS) {
+      console.error('Max reconnection attempts reached');
+    }
+  });
+
+  socket.on('reconnect', (attemptNumber) => {
+    console.log('Socket reconnected after', attemptNumber, 'attempts');
+  });
+
+  socket.on('reconnect_error', (error) => {
+    console.error('Socket reconnection error:', error.message);
   });
 
   return socket;
@@ -31,10 +81,15 @@ export const initSocket = (token) => {
 
 export const getSocket = () => socket;
 
+export const isSocketConnected = () => socket?.connected || false;
+
 export const disconnectSocket = () => {
   if (socket) {
+    socket.removeAllListeners();
     socket.disconnect();
     socket = null;
+    currentToken = null;
+    isConnecting = false;
   }
 };
 

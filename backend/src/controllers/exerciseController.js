@@ -1,5 +1,32 @@
 const prisma = require('../config/database');
 const { AppError } = require('../middleware/errorHandler');
+const path = require('path');
+const fs = require('fs');
+
+// Helper function to delete an uploaded image
+const deleteUploadedImage = (imageUrl) => {
+  if (!imageUrl || !imageUrl.startsWith('/uploads/')) {
+    return; // Not an uploaded image, skip
+  }
+
+  try {
+    const filename = imageUrl.replace('/uploads/', '');
+    // Security check - prevent directory traversal
+    if (filename.includes('..') || filename.includes('/')) {
+      return;
+    }
+
+    const filepath = path.join(__dirname, '../../uploads', filename);
+
+    if (fs.existsSync(filepath)) {
+      fs.unlinkSync(filepath);
+      console.log(`Deleted image: ${filename}`);
+    }
+  } catch (error) {
+    console.error('Error deleting image:', error.message);
+    // Don't throw - image deletion failure shouldn't block the operation
+  }
+};
 
 // Get all exercises
 const getExercises = async (req, res, next) => {
@@ -123,6 +150,19 @@ const updateExercise = async (req, res, next) => {
     const { id } = req.params;
     const { name, description, muscleGroup, equipment, difficulty, imageUrl, videoUrl, instructions, isPublic } = req.body;
 
+    // If imageUrl is being updated, get the old image to delete it
+    let oldImageUrl = null;
+    if (imageUrl !== undefined) {
+      const existingExercise = await prisma.exercise.findUnique({
+        where: { id },
+        select: { imageUrl: true },
+      });
+
+      if (existingExercise && existingExercise.imageUrl !== imageUrl) {
+        oldImageUrl = existingExercise.imageUrl;
+      }
+    }
+
     const exercise = await prisma.exercise.update({
       where: { id },
       data: {
@@ -138,6 +178,11 @@ const updateExercise = async (req, res, next) => {
       },
     });
 
+    // Delete old image after successful update
+    if (oldImageUrl) {
+      deleteUploadedImage(oldImageUrl);
+    }
+
     res.json(exercise);
   } catch (error) {
     next(error);
@@ -149,9 +194,25 @@ const deleteExercise = async (req, res, next) => {
   try {
     const { id } = req.params;
 
+    // First, get the exercise to retrieve the image URL
+    const exercise = await prisma.exercise.findUnique({
+      where: { id },
+      select: { imageUrl: true },
+    });
+
+    if (!exercise) {
+      throw new AppError('Exercise not found', 404);
+    }
+
+    // Delete the exercise from database
     await prisma.exercise.delete({
       where: { id },
     });
+
+    // Delete the associated image file if it exists
+    if (exercise.imageUrl) {
+      deleteUploadedImage(exercise.imageUrl);
+    }
 
     res.json({ message: 'Exercise deleted successfully' });
   } catch (error) {

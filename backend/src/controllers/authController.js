@@ -2,7 +2,7 @@ const bcrypt = require('bcryptjs');
 const crypto = require('crypto');
 const prisma = require('../config/database');
 const { generateTokens, verifyRefreshToken } = require('../utils/jwt');
-const { sendPasswordResetEmail, sendWelcomeEmail } = require('../utils/email');
+const { sendPasswordResetEmail, sendWelcomeEmail, sendVerificationEmail } = require('../utils/email');
 const { AppError } = require('../middleware/errorHandler');
 
 const register = async (req, res, next) => {
@@ -15,6 +15,8 @@ const register = async (req, res, next) => {
     }
 
     const hashedPassword = await bcrypt.hash(password, 12);
+    const verificationToken = crypto.randomBytes(32).toString('hex');
+    const hashedVerificationToken = crypto.createHash('sha256').update(verificationToken).digest('hex');
 
     const user = await prisma.user.create({
       data: {
@@ -23,6 +25,8 @@ const register = async (req, res, next) => {
         firstName,
         lastName,
         role: role === 'TRAINER' ? 'TRAINER' : 'CLIENT',
+        emailVerificationToken: hashedVerificationToken,
+        emailVerificationExpiry: new Date(Date.now() + 24 * 60 * 60 * 1000), // 24 hours
         subscription: {
           create: {
             status: 'INACTIVE',
@@ -35,6 +39,7 @@ const register = async (req, res, next) => {
         firstName: true,
         lastName: true,
         role: true,
+        emailVerified: true,
         createdAt: true,
       },
     });
@@ -46,10 +51,12 @@ const register = async (req, res, next) => {
       data: { refreshToken: tokens.refreshToken },
     });
 
+    // Send verification email
+    sendVerificationEmail(user.email, user.firstName, verificationToken).catch(console.error);
     sendWelcomeEmail(user.email, user.firstName).catch(console.error);
 
     res.status(201).json({
-      message: 'Registration successful',
+      message: 'Registration successful. Please check your email to verify your account.',
       user,
       ...tokens,
     });
@@ -213,6 +220,68 @@ const resetPassword = async (req, res, next) => {
   }
 };
 
+const verifyEmail = async (req, res, next) => {
+  try {
+    const { token } = req.body;
+
+    const hashedToken = crypto.createHash('sha256').update(token).digest('hex');
+
+    const user = await prisma.user.findFirst({
+      where: {
+        emailVerificationToken: hashedToken,
+        emailVerificationExpiry: { gt: new Date() },
+      },
+    });
+
+    if (!user) {
+      throw new AppError('Invalid or expired verification token', 400);
+    }
+
+    await prisma.user.update({
+      where: { id: user.id },
+      data: {
+        emailVerified: true,
+        emailVerificationToken: null,
+        emailVerificationExpiry: null,
+      },
+    });
+
+    res.json({ message: 'Email verified successfully' });
+  } catch (error) {
+    next(error);
+  }
+};
+
+const resendVerification = async (req, res, next) => {
+  try {
+    const { email } = req.body;
+
+    const user = await prisma.user.findUnique({ where: { email } });
+
+    // Always return success to prevent email enumeration
+    if (!user || user.emailVerified) {
+      return res.json({ message: 'If the email exists and is unverified, a verification link has been sent' });
+    }
+
+    const verificationToken = crypto.randomBytes(32).toString('hex');
+    const hashedVerificationToken = crypto.createHash('sha256').update(verificationToken).digest('hex');
+
+    await prisma.user.update({
+      where: { id: user.id },
+      data: {
+        emailVerificationToken: hashedVerificationToken,
+        emailVerificationExpiry: new Date(Date.now() + 24 * 60 * 60 * 1000), // 24 hours
+      },
+    });
+
+    await sendVerificationEmail(user.email, user.firstName, verificationToken);
+
+    res.json({ message: 'If the email exists and is unverified, a verification link has been sent' });
+  } catch (error) {
+    next(error);
+  }
+};
+
 const getProfile = async (req, res, next) => {
   try {
     const user = await prisma.user.findUnique({
@@ -306,6 +375,8 @@ module.exports = {
   logout,
   forgotPassword,
   resetPassword,
+  verifyEmail,
+  resendVerification,
   getProfile,
   updateProfile,
   changePassword,

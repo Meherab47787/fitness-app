@@ -1,18 +1,23 @@
 import { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { ArrowLeftIcon, ChatBubbleLeftIcon, PlayIcon } from '@heroicons/react/24/outline';
+import { ArrowLeftIcon, ChatBubbleLeftIcon, PlayIcon, TrashIcon } from '@heroicons/react/24/outline';
 import toast from 'react-hot-toast';
 import { exercisesApi } from '../../services/api';
 import useAuthStore from '../../context/authStore';
+import { useError } from '../../context/errorHandler';
 
 const ExerciseDetails = () => {
   const { id } = useParams();
   const navigate = useNavigate();
   const { user } = useAuthStore();
+  const { handleError } = useError();
   const [exercise, setExercise] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
   const [newComment, setNewComment] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isDeleting, setIsDeleting] = useState(false);
+
+  const canDelete = user?.role === 'ADMIN';
 
   useEffect(() => {
     const fetchExercise = async () => {
@@ -20,14 +25,14 @@ const ExerciseDetails = () => {
         const response = await exercisesApi.getOne(id);
         setExercise(response.data);
       } catch (error) {
-        toast.error('Failed to load exercise');
+        handleError(error, 'Failed to load exercise');
         navigate('/exercises');
       } finally {
         setIsLoading(false);
       }
     };
     fetchExercise();
-  }, [id, navigate]);
+  }, [id, navigate, handleError]);
 
   const handleAddComment = async (e) => {
     e.preventDefault();
@@ -43,7 +48,7 @@ const ExerciseDetails = () => {
       setNewComment('');
       toast.success('Comment added');
     } catch (error) {
-      toast.error('Failed to add comment');
+      handleError(error);
     } finally {
       setIsSubmitting(false);
     }
@@ -58,7 +63,23 @@ const ExerciseDetails = () => {
       }));
       toast.success('Comment deleted');
     } catch (error) {
-      toast.error('Failed to delete comment');
+      handleError(error);
+    }
+  };
+
+  const handleDeleteExercise = async () => {
+    if (!window.confirm('Are you sure you want to delete this exercise? This action cannot be undone.')) {
+      return;
+    }
+
+    setIsDeleting(true);
+    try {
+      await exercisesApi.delete(id);
+      toast.success('Exercise deleted successfully');
+      navigate('/exercises');
+    } catch (error) {
+      handleError(error);
+      setIsDeleting(false);
     }
   };
 
@@ -85,13 +106,26 @@ const ExerciseDetails = () => {
 
   return (
     <div className="page-container">
-      <button
-        onClick={() => navigate('/exercises')}
-        className="flex items-center gap-2 text-secondary-400 hover:text-white mb-6"
-      >
-        <ArrowLeftIcon className="h-5 w-5" />
-        Back to Exercises
-      </button>
+      <div className="flex items-center justify-between mb-6">
+        <button
+          onClick={() => navigate('/exercises')}
+          className="flex items-center gap-2 text-secondary-400 hover:text-white"
+        >
+          <ArrowLeftIcon className="h-5 w-5" />
+          Back to Exercises
+        </button>
+
+        {canDelete && (
+          <button
+            onClick={handleDeleteExercise}
+            disabled={isDeleting}
+            className="flex items-center gap-2 px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded-lg transition-colors disabled:opacity-50"
+          >
+            <TrashIcon className="h-5 w-5" />
+            {isDeleting ? 'Deleting...' : 'Delete Exercise'}
+          </button>
+        )}
+      </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Main Content */}

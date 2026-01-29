@@ -6,7 +6,6 @@ import {
   MagnifyingGlassIcon,
   UserCircleIcon,
 } from '@heroicons/react/24/outline';
-import toast from 'react-hot-toast';
 import { chatApi, clientsApi } from '../../services/api';
 import {
   joinConversation,
@@ -17,13 +16,16 @@ import {
   startTyping,
   stopTyping,
   removeListener,
+  isSocketConnected,
 } from '../../services/socket';
 import useAuthStore from '../../context/authStore';
+import { useError } from '../../context/errorHandler';
 
 const Chat = () => {
   const { userId } = useParams();
   const navigate = useNavigate();
   const { user } = useAuthStore();
+  const { handleError } = useError();
   const [conversations, setConversations] = useState([]);
   const [messages, setMessages] = useState([]);
   const [newMessage, setNewMessage] = useState('');
@@ -35,6 +37,7 @@ const Chat = () => {
   const [availableUsers, setAvailableUsers] = useState([]);
   const messagesEndRef = useRef(null);
   const typingTimeoutRef = useRef(null);
+  const socketListenersRef = useRef(false);
 
   const scrollToBottom = () => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -45,7 +48,7 @@ const Chat = () => {
       const response = await chatApi.getConversations();
       setConversations(response.data.conversations);
     } catch (error) {
-      console.error('Failed to fetch conversations:', error);
+      handleError(error, 'Failed to load conversations');
     } finally {
       setIsLoadingConversations(false);
     }
@@ -58,11 +61,11 @@ const Chat = () => {
       setMessages(response.data.messages.reverse());
       await chatApi.markAsRead(targetUserId);
     } catch (error) {
-      toast.error('Failed to load messages');
+      handleError(error, 'Failed to load messages');
     } finally {
       setIsLoadingMessages(false);
     }
-  }, []);
+  }, [handleError]);
 
   const fetchAvailableUsers = async () => {
     try {
@@ -71,7 +74,7 @@ const Chat = () => {
         setAvailableUsers(response.data.clients);
       }
     } catch (error) {
-      console.error('Failed to fetch users:', error);
+      handleError(error, 'Failed to load users');
     }
   };
 
@@ -80,42 +83,67 @@ const Chat = () => {
     fetchAvailableUsers();
   }, []);
 
+  // Effect to update selected user when conversations load
   useEffect(() => {
-    if (userId) {
+    if (userId && conversations.length > 0) {
       const conv = conversations.find((c) => c.user.id === userId);
       if (conv) {
         setSelectedUser(conv.user);
       }
-      fetchMessages(userId);
-      joinConversation(userId);
-
-      onNewMessage((message) => {
-        if (message.senderId === userId || message.receiverId === userId) {
-          setMessages((prev) => [...prev, message]);
-          chatApi.markAsRead(userId);
-        }
-      });
-
-      onTypingStart((typingUserId) => {
-        if (typingUserId === userId) {
-          setIsTyping(true);
-        }
-      });
-
-      onTypingStop((typingUserId) => {
-        if (typingUserId === userId) {
-          setIsTyping(false);
-        }
-      });
-
-      return () => {
-        leaveConversation(userId);
-        removeListener('message:new');
-        removeListener('typing:start');
-        removeListener('typing:stop');
-      };
     }
-  }, [userId, fetchMessages, conversations]);
+  }, [userId, conversations]);
+
+  // Separate effect for socket and message handling - only depends on userId
+  useEffect(() => {
+    if (!userId) return;
+
+    // Prevent duplicate listener setup
+    if (socketListenersRef.current === userId) return;
+    socketListenersRef.current = userId;
+
+    fetchMessages(userId);
+
+    // Only setup socket if connected
+    if (!isSocketConnected()) {
+      console.warn('Socket not connected, skipping socket setup');
+      return;
+    }
+
+    joinConversation(userId);
+
+    const handleNewMessage = (message) => {
+      if (message.senderId === userId || message.receiverId === userId) {
+        setMessages((prev) => [...prev, message]);
+        chatApi.markAsRead(userId);
+      }
+    };
+
+    const handleTypingStart = (data) => {
+      const typingUserId = data?.userId || data;
+      if (typingUserId === userId) {
+        setIsTyping(true);
+      }
+    };
+
+    const handleTypingStop = (data) => {
+      const typingUserId = data?.userId || data;
+      if (typingUserId === userId) {
+        setIsTyping(false);
+      }
+    };
+
+    onNewMessage(handleNewMessage);
+    onTypingStart(handleTypingStart);
+    onTypingStop(handleTypingStop);
+
+    return () => {
+      socketListenersRef.current = null;
+      leaveConversation(userId);
+      removeListener('message:new');
+      removeListener('typing:start');
+      removeListener('typing:stop');
+    };
+  }, [userId, fetchMessages]);
 
   useEffect(() => {
     scrollToBottom();
@@ -132,7 +160,7 @@ const Chat = () => {
       stopTyping(userId);
       fetchConversations();
     } catch (error) {
-      toast.error('Failed to send message');
+      handleError(error, 'Failed to send message');
     }
   };
 

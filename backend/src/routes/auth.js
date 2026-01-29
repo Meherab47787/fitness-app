@@ -62,6 +62,20 @@ router.post(
   authController.resetPassword
 );
 
+// Verify email
+router.post(
+  '/verify-email',
+  validate([body('token').notEmpty().withMessage('Verification token required')]),
+  authController.verifyEmail
+);
+
+// Resend verification email
+router.post(
+  '/resend-verification',
+  validate([body('email').isEmail().normalizeEmail().withMessage('Valid email required')]),
+  authController.resendVerification
+);
+
 // Get profile
 router.get('/profile', authenticate, authController.getProfile);
 

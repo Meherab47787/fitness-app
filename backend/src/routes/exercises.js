@@ -38,12 +38,37 @@ router.post(
   authenticate,
   authorize('TRAINER', 'ADMIN'),
   validate([
-    body('name').trim().notEmpty().withMessage('Exercise name required'),
+    body('name')
+      .trim()
+      .notEmpty()
+      .withMessage('Exercise name is required')
+      .isLength({ min: 2, max: 100 })
+      .withMessage('Exercise name must be between 2 and 100 characters'),
     body('description').optional().trim(),
-    body('muscleGroup').optional().trim(),
+    body('muscleGroup')
+      .optional()
+      .trim()
+      .isIn(['Chest', 'Back', 'Shoulders', 'Legs', 'Arms', 'Core', 'Cardio', ''])
+      .withMessage('Please select a valid muscle group'),
     body('equipment').optional().trim(),
-    body('difficulty').optional().isIn(['Beginner', 'Intermediate', 'Advanced']),
-    body('imageUrl').optional().isURL(),
+    body('difficulty')
+      .optional()
+      .isIn(['Beginner', 'Intermediate', 'Advanced', ''])
+      .withMessage('Difficulty must be Beginner, Intermediate, or Advanced'),
+    body('imageUrl')
+      .optional()
+      .custom((value) => {
+        if (!value || value === '') return true;
+        // Allow relative paths for uploaded images
+        if (value.startsWith('/uploads/')) return true;
+        // Validate URL format
+        try {
+          new URL(value);
+          return true;
+        } catch {
+          throw new Error('Please provide a valid image URL');
+        }
+      }),
     body('videoUrl').optional().trim(),
     body('instructions').optional().trim(),
   ]),
@@ -56,12 +81,25 @@ router.put(
   authenticate,
   authorize('TRAINER', 'ADMIN'),
   validate([
-    param('id').isUUID(),
-    body('name').optional().trim().notEmpty(),
+    param('id').isUUID().withMessage('Invalid exercise ID'),
+    body('name')
+      .optional()
+      .trim()
+      .notEmpty()
+      .withMessage('Exercise name cannot be empty')
+      .isLength({ min: 2, max: 100 })
+      .withMessage('Exercise name must be between 2 and 100 characters'),
     body('description').optional().trim(),
-    body('muscleGroup').optional().trim(),
+    body('muscleGroup')
+      .optional()
+      .trim()
+      .isIn(['Chest', 'Back', 'Shoulders', 'Legs', 'Arms', 'Core', 'Cardio', ''])
+      .withMessage('Please select a valid muscle group'),
     body('equipment').optional().trim(),
-    body('difficulty').optional().isIn(['Beginner', 'Intermediate', 'Advanced']),
+    body('difficulty')
+      .optional()
+      .isIn(['Beginner', 'Intermediate', 'Advanced', ''])
+      .withMessage('Difficulty must be Beginner, Intermediate, or Advanced'),
     body('imageUrl').optional(),
     body('videoUrl').optional(),
     body('instructions').optional(),
