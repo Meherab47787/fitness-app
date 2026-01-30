@@ -152,6 +152,8 @@ const AdminDashboard = () => {
                     border: '1px solid #374151',
                     borderRadius: '0.5rem',
                   }}
+                  itemStyle={{ color: '#ffffff' }}
+                  labelStyle={{ color: '#ffffff' }}
                 />
               </PieChart>
             </ResponsiveContainer>

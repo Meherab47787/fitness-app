@@ -5,6 +5,9 @@ import {
   PaperAirplaneIcon,
   MagnifyingGlassIcon,
   UserCircleIcon,
+  Bars3Icon,
+  XMarkIcon,
+  ArrowLeftIcon,
 } from '@heroicons/react/24/outline';
 import { chatApi, clientsApi } from '../../services/api';
 import {
@@ -35,6 +38,7 @@ const Chat = () => {
   const [searchQuery, setSearchQuery] = useState('');
   const [isTyping, setIsTyping] = useState(false);
   const [availableUsers, setAvailableUsers] = useState([]);
+  const [showSidebar, setShowSidebar] = useState(true);
   const messagesEndRef = useRef(null);
   const typingTimeoutRef = useRef(null);
   const socketListenersRef = useRef(false);
@@ -44,22 +48,21 @@ const Chat = () => {
   };
 
   const fetchConversations = async () => {
-  try {
-    const response = await chatApi.getConversations();
+    try {
+      const response = await chatApi.getConversations();
 
-    setConversations(
-      Array.isArray(response.data?.conversations)
-        ? response.data.conversations
-        : []
-    );
-  } catch (error) {
-    handleError(error, 'Failed to load conversations');
-    setConversations([]); // safety fallback
-  } finally {
-    setIsLoadingConversations(false);
-  }
-};
-
+      setConversations(
+        Array.isArray(response.data?.conversations)
+          ? response.data.conversations
+          : []
+      );
+    } catch (error) {
+      handleError(error, 'Failed to load conversations');
+      setConversations([]); // safety fallback
+    } finally {
+      setIsLoadingConversations(false);
+    }
+  };
 
   const fetchMessages = useCallback(async (targetUserId) => {
     setIsLoadingMessages(true);
@@ -161,7 +164,16 @@ const Chat = () => {
     if (!newMessage.trim() || !userId) return;
 
     try {
+      console.log("CHAT HELP");
+      
+      console.log(userId);
+      console.log(newMessage);
+      
+      
       const response = await chatApi.sendMessage(userId, newMessage.trim());
+      console.log("CHAT RESPONSE");
+      console.log(response);
+      
       setMessages((prev) => [...prev, response.data.message]);
       setNewMessage('');
       stopTyping(userId);
@@ -190,11 +202,18 @@ const Chat = () => {
   const handleSelectConversation = (conv) => {
     setSelectedUser(conv.user);
     navigate(`/chat/${conv.user.id}`);
+    setShowSidebar(false); // Hide sidebar on mobile after selection
   };
 
   const handleStartNewChat = (targetUser) => {
     setSelectedUser(targetUser);
     navigate(`/chat/${targetUser.id}`);
+    setShowSidebar(false); // Hide sidebar on mobile after selection
+  };
+
+  const handleBackToConversations = () => {
+    setShowSidebar(true);
+    navigate('/chat');
   };
 
   const filteredConversations = conversations.filter(
@@ -214,14 +233,16 @@ const Chat = () => {
     <div className="page-container h-[calc(100vh-4rem)]">
       <div className="card h-full flex overflow-hidden">
         {/* Conversations Sidebar */}
-        <div className="w-80 border-r border-secondary-700 flex flex-col">
-          <div className="p-4 border-b border-secondary-700">
-            <h2 className="text-lg font-semibold text-white mb-4">Messages</h2>
+        <div className={`${
+          showSidebar || !userId ? 'flex' : 'hidden'
+        } md:flex w-full md:w-80 border-r border-secondary-700 flex-col`}>
+          <div className="p-3 md:p-4 border-b border-secondary-700">
+            <h2 className="text-lg font-semibold text-white mb-3 md:mb-4">Messages</h2>
             <div className="relative">
               <MagnifyingGlassIcon className="absolute left-3 top-1/2 -translate-y-1/2 h-5 w-5 text-secondary-400" />
               <input
                 type="text"
-                className="input pl-10"
+                className="input pl-10 text-sm md:text-base"
                 placeholder="Search conversations..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
@@ -231,10 +252,10 @@ const Chat = () => {
 
           <div className="flex-1 overflow-y-auto">
             {isLoadingConversations ? (
-              <div className="p-4 space-y-3">
+              <div className="p-3 md:p-4 space-y-3">
                 {[1, 2, 3].map((i) => (
                   <div key={i} className="animate-pulse flex items-center gap-3">
-                    <div className="w-12 h-12 bg-secondary-700 rounded-full"></div>
+                    <div className="w-10 h-10 md:w-12 md:h-12 bg-secondary-700 rounded-full"></div>
                     <div className="flex-1">
                       <div className="h-4 bg-secondary-700 rounded w-3/4 mb-2"></div>
                       <div className="h-3 bg-secondary-700 rounded w-1/2"></div>
@@ -245,7 +266,7 @@ const Chat = () => {
             ) : (
               <>
                 {filteredConversations.length === 0 && filteredAvailableUsers.length === 0 ? (
-                  <div className="p-4 text-center text-secondary-400">
+                  <div className="p-4 text-center text-secondary-400 text-sm">
                     No conversations yet
                   </div>
                 ) : (
@@ -254,12 +275,12 @@ const Chat = () => {
                       <button
                         key={conv.user.id}
                         onClick={() => handleSelectConversation(conv)}
-                        className={`w-full p-4 flex items-center gap-3 hover:bg-secondary-700/50 transition-colors text-left ${
+                        className={`w-full p-3 md:p-4 flex items-center gap-3 hover:bg-secondary-700/50 active:bg-secondary-700/70 transition-colors text-left ${
                           userId === conv.user.id ? 'bg-secondary-700/50' : ''
                         }`}
                       >
-                        <div className="relative">
-                          <div className="w-12 h-12 rounded-full bg-primary-600 flex items-center justify-center text-white font-medium">
+                        <div className="relative flex-shrink-0">
+                          <div className="w-10 h-10 md:w-12 md:h-12 rounded-full bg-primary-600 flex items-center justify-center text-white font-medium text-sm md:text-base">
                             {conv.user.firstName[0]}
                             {conv.user.lastName[0]}
                           </div>
@@ -270,18 +291,18 @@ const Chat = () => {
                           )}
                         </div>
                         <div className="flex-1 min-w-0">
-                          <div className="flex items-center justify-between">
-                            <p className="font-medium text-white truncate">
+                          <div className="flex items-center justify-between gap-2">
+                            <p className="font-medium text-white truncate text-sm md:text-base">
                               {conv.user.firstName} {conv.user.lastName}
                             </p>
                             {conv.lastMessage && (
-                              <span className="text-xs text-secondary-400">
+                              <span className="text-xs text-secondary-400 flex-shrink-0">
                                 {format(new Date(conv.lastMessage.createdAt), 'MMM d')}
                               </span>
                             )}
                           </div>
                           {conv.lastMessage && (
-                            <p className="text-sm text-secondary-400 truncate">
+                            <p className="text-xs md:text-sm text-secondary-400 truncate">
                               {conv.lastMessage.content}
                             </p>
                           )}
@@ -291,7 +312,7 @@ const Chat = () => {
 
                     {filteredAvailableUsers.length > 0 && (
                       <>
-                        <div className="px-4 py-2 bg-secondary-800/50">
+                        <div className="px-3 md:px-4 py-2 bg-secondary-800/50">
                           <p className="text-xs text-secondary-400 uppercase font-medium">
                             Start a new conversation
                           </p>
@@ -300,17 +321,17 @@ const Chat = () => {
                           <button
                             key={u.id}
                             onClick={() => handleStartNewChat(u)}
-                            className="w-full p-4 flex items-center gap-3 hover:bg-secondary-700/50 transition-colors text-left"
+                            className="w-full p-3 md:p-4 flex items-center gap-3 hover:bg-secondary-700/50 active:bg-secondary-700/70 transition-colors text-left"
                           >
-                            <div className="w-12 h-12 rounded-full bg-secondary-600 flex items-center justify-center text-white font-medium">
+                            <div className="w-10 h-10 md:w-12 md:h-12 rounded-full bg-secondary-600 flex items-center justify-center text-white font-medium text-sm md:text-base flex-shrink-0">
                               {u.firstName[0]}
                               {u.lastName[0]}
                             </div>
-                            <div>
-                              <p className="font-medium text-white">
+                            <div className="min-w-0">
+                              <p className="font-medium text-white text-sm md:text-base truncate">
                                 {u.firstName} {u.lastName}
                               </p>
-                              <p className="text-sm text-secondary-400">{u.email}</p>
+                              <p className="text-xs md:text-sm text-secondary-400 truncate">{u.email}</p>
                             </div>
                           </button>
                         ))}
@@ -324,40 +345,51 @@ const Chat = () => {
         </div>
 
         {/* Chat Area */}
-        <div className="flex-1 flex flex-col">
+        <div className={`${
+          !showSidebar || !userId ? 'flex' : 'hidden'
+        } md:flex flex-1 flex-col w-full`}>
           {!userId ? (
-            <div className="flex-1 flex items-center justify-center text-secondary-400">
+            <div className="flex-1 flex items-center justify-center text-secondary-400 p-4">
               <div className="text-center">
-                <UserCircleIcon className="h-16 w-16 mx-auto mb-4" />
-                <p className="text-lg">Select a conversation to start messaging</p>
+                <UserCircleIcon className="h-12 w-12 md:h-16 md:w-16 mx-auto mb-4" />
+                <p className="text-base md:text-lg">Select a conversation to start messaging</p>
               </div>
             </div>
           ) : (
             <>
               {/* Chat Header */}
-              <div className="p-4 border-b border-secondary-700 flex items-center gap-3">
-                <div className="w-10 h-10 rounded-full bg-primary-600 flex items-center justify-center text-white font-medium">
+              <div className="p-3 md:p-4 border-b border-secondary-700 flex items-center gap-2 md:gap-3">
+                {/* Back button for mobile */}
+                <button
+                  onClick={handleBackToConversations}
+                  className="md:hidden p-2 -ml-2 hover:bg-secondary-700/50 rounded-lg transition-colors"
+                  aria-label="Back to conversations"
+                >
+                  <ArrowLeftIcon className="h-5 w-5 text-white" />
+                </button>
+
+                <div className="w-8 h-8 md:w-10 md:h-10 rounded-full bg-primary-600 flex items-center justify-center text-white font-medium text-sm md:text-base flex-shrink-0">
                   {selectedUser?.firstName?.[0]}
                   {selectedUser?.lastName?.[0]}
                 </div>
-                <div>
-                  <p className="font-medium text-white">
+                <div className="min-w-0">
+                  <p className="font-medium text-white text-sm md:text-base truncate">
                     {selectedUser?.firstName} {selectedUser?.lastName}
                   </p>
                   {isTyping && (
-                    <p className="text-sm text-primary-400">typing...</p>
+                    <p className="text-xs md:text-sm text-primary-400">typing...</p>
                   )}
                 </div>
               </div>
 
               {/* Messages */}
-              <div className="flex-1 overflow-y-auto p-4 space-y-4">
+              <div className="flex-1 overflow-y-auto p-3 md:p-4 space-y-3 md:space-y-4">
                 {isLoadingMessages ? (
                   <div className="flex items-center justify-center h-full">
                     <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary-500"></div>
                   </div>
                 ) : messages.length === 0 ? (
-                  <div className="flex items-center justify-center h-full text-secondary-400">
+                  <div className="flex items-center justify-center h-full text-secondary-400 text-sm md:text-base px-4">
                     <p>No messages yet. Start the conversation!</p>
                   </div>
                 ) : (
@@ -369,13 +401,13 @@ const Chat = () => {
                         className={`flex ${isOwn ? 'justify-end' : 'justify-start'}`}
                       >
                         <div
-                          className={`max-w-[70%] rounded-2xl px-4 py-2 ${
+                          className={`max-w-[85%] md:max-w-[70%] rounded-2xl px-3 md:px-4 py-2 ${
                             isOwn
                               ? 'bg-primary-600 text-white rounded-br-md'
                               : 'bg-secondary-700 text-white rounded-bl-md'
                           }`}
                         >
-                          <p className="break-words">{message.content}</p>
+                          <p className="break-words text-sm md:text-base">{message.content}</p>
                           <p
                             className={`text-xs mt-1 ${
                               isOwn ? 'text-primary-200' : 'text-secondary-400'
@@ -392,18 +424,18 @@ const Chat = () => {
               </div>
 
               {/* Message Input */}
-              <form onSubmit={handleSendMessage} className="p-4 border-t border-secondary-700">
+              <form onSubmit={handleSendMessage} className="p-3 md:p-4 border-t border-secondary-700">
                 <div className="flex gap-2">
                   <input
                     type="text"
-                    className="input flex-1"
+                    className="input flex-1 text-sm md:text-base"
                     placeholder="Type a message..."
                     value={newMessage}
                     onChange={handleTyping}
                   />
                   <button
                     type="submit"
-                    className="btn-primary px-4"
+                    className="btn-primary px-3 md:px-4 flex-shrink-0"
                     disabled={!newMessage.trim()}
                   >
                     <PaperAirplaneIcon className="h-5 w-5" />
