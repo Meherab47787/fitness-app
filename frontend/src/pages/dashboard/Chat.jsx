@@ -44,15 +44,22 @@ const Chat = () => {
   };
 
   const fetchConversations = async () => {
-    try {
-      const response = await chatApi.getConversations();
-      setConversations(response.data.conversations);
-    } catch (error) {
-      handleError(error, 'Failed to load conversations');
-    } finally {
-      setIsLoadingConversations(false);
-    }
-  };
+  try {
+    const response = await chatApi.getConversations();
+
+    setConversations(
+      Array.isArray(response.data?.conversations)
+        ? response.data.conversations
+        : []
+    );
+  } catch (error) {
+    handleError(error, 'Failed to load conversations');
+    setConversations([]); // safety fallback
+  } finally {
+    setIsLoadingConversations(false);
+  }
+};
+
 
   const fetchMessages = useCallback(async (targetUserId) => {
     setIsLoadingMessages(true);
