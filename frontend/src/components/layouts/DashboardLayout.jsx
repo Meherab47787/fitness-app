@@ -202,7 +202,7 @@ const DashboardLayout = () => {
             <div className="flex items-center gap-4">
               {/* Notifications Dropdown */}
               <Popover className="relative">
-                {({ open }) => (
+                {({ open, close }) => (
                   <>
                     <Popover.Button
                       className="relative p-2 text-secondary-400 hover:text-white transition-colors focus:outline-none"
@@ -255,12 +255,20 @@ const DashboardLayout = () => {
                           ) : (
                             notifications.map((notification) => {
                               const Icon = getNotificationIcon(notification.type);
+                              const isClickable = notification.type === 'NEW_MESSAGE' && notification.data?.senderId;
                               return (
                                 <div
                                   key={notification.id}
+                                  onClick={() => {
+                                    if (isClickable) {
+                                      handleMarkAsRead(notification.id);
+                                      close();
+                                      navigate(`/chat/${notification.data.senderId}`);
+                                    }
+                                  }}
                                   className={`p-4 border-b border-secondary-700 hover:bg-secondary-700/50 transition-colors ${
                                     !notification.isRead ? 'bg-secondary-700/30' : ''
-                                  }`}
+                                  } ${isClickable ? 'cursor-pointer' : ''}`}
                                 >
                                   <div className="flex gap-3">
                                     <div className={`flex-shrink-0 w-10 h-10 rounded-full flex items-center justify-center ${

@@ -9,7 +9,7 @@ import {
   XMarkIcon,
   ArrowLeftIcon,
 } from '@heroicons/react/24/outline';
-import { chatApi, clientsApi } from '../../services/api';
+import { chatApi } from '../../services/api';
 import {
   joinConversation,
   leaveConversation,
@@ -19,7 +19,7 @@ import {
   startTyping,
   stopTyping,
   removeListener,
-  isSocketConnected,
+  onSocketConnect,
 } from '../../services/socket';
 import useAuthStore from '../../context/authStore';
 import { useError } from '../../context/errorHandler';
@@ -50,7 +50,6 @@ const Chat = () => {
   const fetchConversations = async () => {
     try {
       const response = await chatApi.getConversations();
-
       setConversations(
         Array.isArray(response.data?.conversations)
           ? response.data.conversations
@@ -58,7 +57,7 @@ const Chat = () => {
       );
     } catch (error) {
       handleError(error, 'Failed to load conversations');
-      setConversations([]); // safety fallback
+      setConversations([]);
     } finally {
       setIsLoadingConversations(false);
     }
@@ -79,12 +78,15 @@ const Chat = () => {
 
   const fetchAvailableUsers = async () => {
     try {
-      if (user?.role === 'TRAINER' || user?.role === 'ADMIN') {
-        const response = await clientsApi.getAll({ limit: 100 });
-        setAvailableUsers(response.data.clients);
-      }
+      const response = await chatApi.getAvailableUsers();
+      setAvailableUsers(
+        Array.isArray(response.data?.users)
+          ? response.data.users
+          : []
+      );
     } catch (error) {
       handleError(error, 'Failed to load users');
+      setAvailableUsers([]);
     }
   };
 
@@ -107,44 +109,44 @@ const Chat = () => {
   useEffect(() => {
     if (!userId) return;
 
-    // Prevent duplicate listener setup
-    if (socketListenersRef.current === userId) return;
-    socketListenersRef.current = userId;
-
     fetchMessages(userId);
 
-    // Only setup socket if connected
-    if (!isSocketConnected()) {
-      console.warn('Socket not connected, skipping socket setup');
-      return;
-    }
+    // Setup socket listeners when socket is ready
+    const setupSocketListeners = () => {
+      // Prevent duplicate listener setup for same user
+      if (socketListenersRef.current === userId) return;
+      socketListenersRef.current = userId;
 
-    joinConversation(userId);
+      joinConversation(userId);
 
-    const handleNewMessage = (message) => {
-      if (message.senderId === userId || message.receiverId === userId) {
-        setMessages((prev) => [...prev, message]);
-        chatApi.markAsRead(userId);
-      }
+      const handleNewMessage = (message) => {
+        if (message.senderId === userId || message.receiverId === userId) {
+          setMessages((prev) => [...prev, message]);
+          chatApi.markAsRead(userId);
+        }
+      };
+
+      const handleTypingStart = (data) => {
+        const typingUserId = data?.userId || data;
+        if (typingUserId === userId) {
+          setIsTyping(true);
+        }
+      };
+
+      const handleTypingStop = (data) => {
+        const typingUserId = data?.userId || data;
+        if (typingUserId === userId) {
+          setIsTyping(false);
+        }
+      };
+
+      onNewMessage(handleNewMessage);
+      onTypingStart(handleTypingStart);
+      onTypingStop(handleTypingStop);
     };
 
-    const handleTypingStart = (data) => {
-      const typingUserId = data?.userId || data;
-      if (typingUserId === userId) {
-        setIsTyping(true);
-      }
-    };
-
-    const handleTypingStop = (data) => {
-      const typingUserId = data?.userId || data;
-      if (typingUserId === userId) {
-        setIsTyping(false);
-      }
-    };
-
-    onNewMessage(handleNewMessage);
-    onTypingStart(handleTypingStart);
-    onTypingStop(handleTypingStop);
+    // Setup listeners when socket connects (or immediately if already connected)
+    onSocketConnect(setupSocketListeners);
 
     return () => {
       socketListenersRef.current = null;
@@ -164,17 +166,8 @@ const Chat = () => {
     if (!newMessage.trim() || !userId) return;
 
     try {
-      console.log("CHAT HELP");
-      
-      console.log(userId);
-      console.log(newMessage);
-      
-      
       const response = await chatApi.sendMessage(userId, newMessage.trim());
-      console.log("CHAT RESPONSE");
-      console.log(response);
-      
-      setMessages((prev) => [...prev, response.data.message]);
+      setMessages((prev) => [...prev, response.data]);
       setNewMessage('');
       stopTyping(userId);
       fetchConversations();

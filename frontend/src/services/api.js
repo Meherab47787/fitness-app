@@ -124,6 +124,7 @@ export const aiApi = {
 // Chat API
 export const chatApi = {
   getConversations: () => api.get('/chat/conversations'),
+  getAvailableUsers: () => api.get('/chat/available-users'),
   getMessages: (userId, params) => api.get(`/chat/messages/${userId}`, { params }),
   sendMessage: (receiverId, content) => api.post('/chat/messages', { receiverId, content }),
   markAsRead: (userId) => api.put(`/chat/messages/${userId}/read`),

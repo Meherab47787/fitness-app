@@ -81,11 +81,12 @@ const emitToUser = (userId, event, data) => {
   }
 };
 
-const emitNewMessage = (senderId, receiverId, message) => {
-  const roomId = [senderId, receiverId].sort().join(':');
+const emitNewMessage = (_senderId, receiverId, message) => {
   if (io) {
-    io.to(`conversation:${roomId}`).emit('message:new', message);
-    // Also send to receiver's personal room for notification
+    // Only emit to the receiver - sender already has the message from API response
+    // This prevents duplicate messages on the sender's side
+    io.to(`user:${receiverId}`).emit('message:new', message);
+    // Also send notification
     io.to(`user:${receiverId}`).emit('message:notification', message);
   }
 };

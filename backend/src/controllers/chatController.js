@@ -1,5 +1,6 @@
 const prisma = require('../config/database');
 const { AppError } = require('../middleware/errorHandler');
+const { emitNewMessage, emitNotification } = require('../services/socketService');
 
 // Get conversations list
 const getConversations = async (req, res, next) => {
@@ -70,7 +71,8 @@ const getConversations = async (req, res, next) => {
       return dateB - dateA;
     });
 
-    res.json(conversations);
+    // Return in expected format with conversations key
+    res.json({ conversations });
   } catch (error) {
     next(error);
   }
@@ -219,8 +221,11 @@ const sendMessage = async (req, res, next) => {
       },
     });
 
+    // Emit socket event for real-time message delivery
+    emitNewMessage(req.user.id, receiverId, message);
+
     // Create notification for receiver
-    await prisma.notification.create({
+    const notification = await prisma.notification.create({
       data: {
         userId: receiverId,
         type: 'NEW_MESSAGE',
@@ -229,6 +234,9 @@ const sendMessage = async (req, res, next) => {
         data: { messageId: message.id, senderId: req.user.id },
       },
     });
+
+    // Emit socket notification
+    emitNotification(receiverId, notification);
 
     res.status(201).json(message);
   } catch (error) {
@@ -275,10 +283,76 @@ const getUnreadCount = async (req, res, next) => {
   }
 };
 
+// Get available users to chat with
+const getAvailableChatUsers = async (req, res, next) => {
+  try {
+    let users = [];
+
+    if (req.user.role === 'ADMIN') {
+      // Admin can chat with anyone except themselves
+      users = await prisma.user.findMany({
+        where: {
+          id: { not: req.user.id },
+          isActive: true,
+        },
+        select: {
+          id: true,
+          firstName: true,
+          lastName: true,
+          email: true,
+          avatar: true,
+          role: true,
+        },
+        orderBy: { firstName: 'asc' },
+      });
+    } else if (req.user.role === 'TRAINER') {
+      // Trainer can chat with their clients
+      users = await prisma.user.findMany({
+        where: {
+          trainerId: req.user.id,
+          isActive: true,
+        },
+        select: {
+          id: true,
+          firstName: true,
+          lastName: true,
+          email: true,
+          avatar: true,
+          role: true,
+        },
+        orderBy: { firstName: 'asc' },
+      });
+    } else if (req.user.role === 'CLIENT') {
+      // Client can chat with their trainer
+      if (req.user.trainerId) {
+        const trainer = await prisma.user.findUnique({
+          where: { id: req.user.trainerId },
+          select: {
+            id: true,
+            firstName: true,
+            lastName: true,
+            email: true,
+            avatar: true,
+            role: true,
+          },
+        });
+        if (trainer) {
+          users = [trainer];
+        }
+      }
+    }
+
+    res.json({ users });
+  } catch (error) {
+    next(error);
+  }
+};
+
 module.exports = {
   getConversations,
   getMessages,
   sendMessage,
   markAsRead,
   getUnreadCount,
+  getAvailableChatUsers,
 };

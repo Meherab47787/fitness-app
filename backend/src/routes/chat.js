@@ -11,6 +11,9 @@ router.use(authenticate);
 // Get all conversations
 router.get('/conversations', chatController.getConversations);
 
+// Get available users to chat with
+router.get('/available-users', chatController.getAvailableChatUsers);
+
 // Get unread message count
 router.get('/unread-count', chatController.getUnreadCount);
 

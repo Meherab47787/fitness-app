@@ -8,9 +8,20 @@ const getClients = async (req, res, next) => {
     const { search, page = 1, limit = 10 } = req.query;
     const skip = (parseInt(page) - 1) * parseInt(limit);
 
+    const user = await prisma.user.findFirst({
+      where: {
+        id: req.user.id,
+      },
+    });
+
+    console.log("uykasfgajks");
+    
+    console.log(user.role);
+    
+
     const where = {
       trainerId: req.user.id,
-      role: 'CLIENT',
+      role: user.role == 'CLIENT' ? 'ADMIN' : 'CLIENT',
     };
 
     if (search) {

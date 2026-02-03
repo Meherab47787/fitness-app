@@ -7,6 +7,7 @@ let currentToken = null;
 let isConnecting = false;
 let reconnectAttempts = 0;
 const MAX_RECONNECT_ATTEMPTS = 5;
+const connectionCallbacks = [];
 
 export const initSocket = (token) => {
   // Prevent duplicate initialization with same token
@@ -47,6 +48,9 @@ export const initSocket = (token) => {
     console.log('Socket connected');
     isConnecting = false;
     reconnectAttempts = 0;
+    // Execute any pending connection callbacks
+    connectionCallbacks.forEach(cb => cb());
+    connectionCallbacks.length = 0; // Clear callbacks
   });
 
   socket.on('disconnect', (reason) => {
@@ -82,6 +86,15 @@ export const initSocket = (token) => {
 export const getSocket = () => socket;
 
 export const isSocketConnected = () => socket?.connected || false;
+
+// Execute callback when socket connects (or immediately if already connected)
+export const onSocketConnect = (callback) => {
+  if (socket?.connected) {
+    callback();
+  } else {
+    connectionCallbacks.push(callback);
+  }
+};
 
 export const disconnectSocket = () => {
   if (socket) {
